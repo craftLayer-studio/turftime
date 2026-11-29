@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "turftime",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "binding": "ASSETS", "directory": ".open-next/assets" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "turftime" }],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/turftime"
+    }
+  ],
+  "routes": [{ "pattern": "turftime.craftlayer.store", "custom_domain": true }],
+  "vars": { "APP_URL": "https://turftime.craftlayer.store" },
+  "observability": { "enabled": true }
+  // Secrets (set with `wrangler secret put`): SESSION_SECRET. Optional: DEMO_MODE as a var ("0" hides the demo OTP).
+}

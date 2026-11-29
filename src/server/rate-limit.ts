@@ -4,6 +4,8 @@ import { StoreError } from "./store/errors";
 const windows = new Map<string, { count: number; resetAt: number }>();
 
 export function clientKey(request: Request): string {
+  const cf = request.headers.get("cf-connecting-ip");
+  if (cf) return cf.trim().slice(0, 64);
   const fwd = request.headers.get("x-forwarded-for");
   return (fwd?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local").slice(0, 64);
 }

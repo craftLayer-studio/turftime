@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { addDays, istDateKey, istToEpoch } from "@/domain";
-import { createPgliteDb, type Db } from "../db/client";
+import type { Db } from "../db/client";
+import { createPgliteDb } from "../db/pglite";
 import { orgs } from "../db/schema";
 import { DEMO_ORG_ID, seedDemo } from "../db/seed";
 import type { StaffActor } from "./bookings";

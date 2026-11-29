@@ -70,7 +70,7 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 | Path | What lives there |
 |---|---|
 | `src/domain/` | Pure business rules, no React/Next/IO: money (paise), IST time, phone (E.164), pricing rules, slot grid, booking states and refunds, split pay, consent, CRM tags, fill offers, WhatsApp texts, reports. Unit tests sit next to each file. |
-| `src/server/db/` | `schema.ts` (all tables, every business row has `org_id`), `client.ts` (PGlite file DB at `./.data/pglite`, in-memory in tests, `pg` when `DATABASE_URL` is set), `migrations/` (drizzle-kit SQL, committed), `seed.ts` (fictional demo venue). |
+| `src/server/db/` | `schema.ts` (all tables, every business row has `org_id`), `client.ts` (`getDb()`: per-request `pg` pool over the `HYPERDRIVE` binding on Cloudflare Workers, `pg` when `DATABASE_URL` is set, else PGlite file DB at `./.data/pglite`), `pglite.ts` (dev/tests only; swapped for `pglite-stub.ts` in the Workers build), `node-pg.ts`, `migrate-cli.ts`, `migrations/` (drizzle-kit SQL, committed), `seed.ts` (fictional demo venue). |
 | `src/server/store/` | Data access and use cases in transactions: `bookings.ts` (holds, payments, split, staff desk, cancel), `venue.ts`, `players.ts` (CRM, consent), `messaging.ts` (outbox), `offers.ts`, `reports.ts`, `auth.ts` (OTP), `settings.ts`. Integration tests run against in-memory PGlite. |
 | `src/server/adapters/` | Integration adapters. Only simulated ones exist: WhatsApp (writes to `outbox`) and payment gateway. No network calls. |
 | `src/server/http.ts`, `session.ts`, `rate-limit.ts` | Input parsing, signed httpOnly session cookie, in-memory rate limiter for public endpoints. |
@@ -84,6 +84,8 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 pnpm install
 pnpm dev                 # http://localhost:3000 (next dev --webpack); auto-seeds an empty DB
 pnpm db:seed [--reset]   # seed the demo venue (reset wipes all data first)
+pnpm db:migrate          # apply migrations to DATABASE_URL
+pnpm cf:build            # OpenNext build for Cloudflare Workers (see README Deploy)
 pnpm db:generate         # new SQL migration after editing schema.ts
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
 pnpm exec astryx doctor --built .
@@ -99,6 +101,7 @@ pnpm exec astryx doctor --built .
 - Public URLs use random 128-bit tokens (`newToken`), never row ids.
 - UI: Astryx components and tokens only (see the Astryx block below). Client components that render a `Table` take plain data from server pages.
 - Keep `next build --webpack` and `next dev --webpack`.
+- Workers runtime: no filesystem writes or long-lived timers on the server; never import `./pglite` statically from app code; never share a `pg` client across requests.
 - Commits: conventional subjects. No `Co-Authored-By` trailers or "Generated with" lines.
 
 <!-- ASTRYX:START -->

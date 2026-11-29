@@ -1,47 +1,60 @@
-import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
-import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
-import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import * as schema from "./schema";
+import type { Db } from "./types";
+
+export type { Db, DbOrTx, Tx } from "./types";
+export { MIGRATIONS_DIR } from "./types";
 
 /**
- * Database access. Dev uses a PGlite file DB at ./.data/pglite, tests use in-memory PGlite,
- * and DATABASE_URL switches to node-postgres. All three speak the same Drizzle query API.
+ * Database access, by environment:
+ * - Cloudflare Workers: node-postgres through the HYPERDRIVE binding, one pool per request
+ *   (Hyperdrive does the real pooling; a client must never be shared across requests).
+ *   Migrations and seeding run separately (`pnpm db:migrate`, `pnpm db:seed`).
+ * - Plain Node with DATABASE_URL: one shared node-postgres pool, migrated and auto-seeded.
+ * - Otherwise (dev): a PGlite file DB at ./.data/pglite, migrated and auto-seeded.
+ * Tests use in-memory PGlite from ./pglite directly.
  */
-export type Db = PgliteDatabase<typeof schema>;
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-export type DbOrTx = Db | Tx;
 
-export const MIGRATIONS_DIR = path.join(process.cwd(), "src/server/db/migrations");
+type CloudflareRequest = { env: CloudflareEnv; ctx: object };
 
-export async function createPgliteDb(dataDir?: string): Promise<Db> {
-  if (dataDir) mkdirSync(path.dirname(dataDir), { recursive: true });
-  const client = dataDir ? new PGlite(dataDir) : new PGlite();
-  const db = drizzlePglite(client, { schema });
-  await migratePglite(db, { migrationsFolder: MIGRATIONS_DIR });
-  return db;
+const workerDbs = new WeakMap<object, Db>();
+
+async function cloudflareRequest(): Promise<CloudflareRequest | null> {
+  // Set by the OpenNext Worker for every request; absent under plain Node and `next dev`.
+  const ctx = (globalThis as Record<symbol, unknown>)[Symbol.for("__cloudflare-context__")];
+  if (!ctx) return null;
+  const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+  const cf = getCloudflareContext();
+  return { env: cf.env, ctx: cf.ctx };
 }
 
-async function createPgDb(url: string): Promise<Db> {
-  const { Pool } = await import("pg");
-  const { drizzle } = await import("drizzle-orm/node-postgres");
-  const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-  const pool = new Pool({ connectionString: url, max: 10 });
-  const db = drizzle(pool, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
-  // Same query builder surface; the cast keeps one Db type across drivers.
-  return db as unknown as Db;
+async function workerDb(cf: CloudflareRequest): Promise<Db> {
+  const existing = workerDbs.get(cf.ctx);
+  if (existing) return existing;
+  const { pgDb } = await import("./node-pg");
+  // maxUses: 1 so a connection is never reused after its request; Hyperdrive keeps the warm pool.
+  const { db } = pgDb({ connectionString: cf.env.HYPERDRIVE.connectionString, maxUses: 1 });
+  workerDbs.set(cf.ctx, db);
+  return db;
 }
 
 const globalForDb = globalThis as unknown as { __turftimeDb?: Promise<Db> };
 
-/** Shared app database, migrated and auto-seeded with the demo venue when empty. */
-export function getDb(): Promise<Db> {
+/** App database. On Workers it is scoped to the current request; elsewhere it is shared. */
+export async function getDb(): Promise<Db> {
+  const cf = await cloudflareRequest();
+  if (cf) return workerDb(cf);
   if (!globalForDb.__turftimeDb) {
     globalForDb.__turftimeDb = (async () => {
       const url = process.env.DATABASE_URL;
-      const db = url ? await createPgDb(url) : await createPgliteDb(path.join(process.cwd(), ".data/pglite"));
+      let db: Db;
+      if (url) {
+        const { pgDb, migratePg } = await import("./node-pg");
+        db = pgDb({ connectionString: url, max: 10 }).db;
+        await migratePg(db);
+      } else {
+        const { createPgliteDb } = await import("./pglite");
+        db = await createPgliteDb(path.join(process.cwd(), ".data/pglite"));
+      }
       const { seedIfEmpty } = await import("./seed");
       await seedIfEmpty(db);
       return db;

@@ -65,7 +65,37 @@ pnpm build && APP_URL=http://localhost:3131 pnpm start -p 3131
 
 Copy `.env.example` to `.env.local` to set `APP_URL` (QR codes and share links), `SESSION_SECRET` and optionally `DATABASE_URL` (real Postgres instead of PGlite). `pnpm db:seed --reset` restores the demo data.
 
-Checks: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, plus `pnpm exec astryx doctor --built .`.
+Checks: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, plus `pnpm exec astryx doctor --built .`. Set `TEST_DATABASE_URL` to a throwaway Postgres database to also run the no-double-booking tests against a real server with concurrent connections (`src/server/store/bookings.pg.test.ts`).
+
+## Deploy
+
+Production runs on Cloudflare Workers through OpenNext at `https://turftime.craftlayer.store`. Config: [`wrangler.jsonc`](wrangler.jsonc), [`open-next.config.ts`](open-next.config.ts).
+
+```bash
+pnpm cf:build     # OpenNext build into .open-next/ (runs next build --webpack)
+pnpm cf:preview   # build and run locally in workerd
+pnpm cf:deploy    # build and deploy
+pnpm cf-typegen   # regenerate cloudflare-env.d.ts after editing wrangler.jsonc
+```
+
+| Kind | Name | Value / purpose |
+|---|---|---|
+| Binding | `HYPERDRIVE` | Hyperdrive config for the Postgres database (Neon). Replace `REPLACE_WITH_HYPERDRIVE_ID` in `wrangler.jsonc`. |
+| Binding | `ASSETS` | Static assets from `.open-next/assets` |
+| Binding | `WORKER_SELF_REFERENCE` | Service binding to this Worker (OpenNext) |
+| Route | `turftime.craftlayer.store` | Custom domain |
+| Var | `APP_URL` | `https://turftime.craftlayer.store` (QR codes, WhatsApp and share links) |
+| Var (optional) | `DEMO_MODE` | `0` hides the on-screen demo OTP. Default shows it. |
+| Secret | `SESSION_SECRET` | Signs the staff/owner session cookie; 32+ random characters (`wrangler secret put SESSION_SECRET`) |
+
+No uploads are stored, so there is no R2 binding.
+
+On Workers the app connects with `pg` using `HYPERDRIVE.connectionString`, with a new pool per request (Hyperdrive does the pooling). PGlite is replaced with a stub in the OpenNext build, so it and its WASM are not in the Worker bundle. The Worker does not migrate or seed; run these against the database first, from a machine with Node:
+
+```bash
+DATABASE_URL=postgres://... pnpm db:migrate   # applies src/server/db/migrations
+DATABASE_URL=postgres://... pnpm db:seed      # seeds the demo venue; safe to run twice
+```
 
 ## Demo walkthrough
 
