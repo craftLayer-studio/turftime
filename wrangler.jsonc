@@ -9,7 +9,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "id": "3aa2f68602834682babc9f822f998f83",
       "localConnectionString": "postgres://postgres:postgres@localhost:5432/turftime"
     }
   ],
